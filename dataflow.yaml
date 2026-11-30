@@ -18,10 +18,14 @@
 #   LEADER=ker|vr|webxr|dummy          modules/leader-$LEADER.yaml   (default: dummy)
 #   ROBOT=cell|pedestal|mujoco|dummy   modules/robot-$ROBOT.yaml     (default: dummy)
 #
-# dora doesn't expand environment variables in `module:`, so run it through
-# scripts/dora-envsubst, which does:
+# The metadata (location, operator, tasks, equipment) is METADATA_FILE, or
+# metadata_$ROBOT.yaml when it isn't set.
+#
+# dora doesn't expand environment variables in `module:`, or in a default with
+# a variable in it, so run it through scripts/dora-envsubst, which does:
 #
 #   LEADER=webxr ROBOT=mujoco scripts/dora-envsubst run dataflow.yaml --uv
+#   METADATA_FILE=my_metadata.yaml LEADER=ker ROBOT=cell scripts/dora-envsubst run dataflow.yaml --uv
 #
 # See docs/design.md for the rules to follow when changing the modules.
 
@@ -29,7 +33,7 @@ nodes:
   - id: ui
     path: dora-openarm-data-collection-ui
     env:
-      METADATA_FILE: "metadata_${ROBOT:-dummy}.yaml"
+      METADATA_FILE: "${METADATA_FILE:-metadata_${ROBOT:-dummy}.yaml}"
     inputs:
       # We need at least one input to keep this node alive.
       tick: dora/timer/secs/1
@@ -112,7 +116,7 @@ nodes:
   - id: recorder
     path: dora-openarm-dataset-recorder
     env:
-      METADATA_FILE: "metadata_${ROBOT:-dummy}.yaml"
+      METADATA_FILE: "${METADATA_FILE:-metadata_${ROBOT:-dummy}.yaml}"
       # Output directory for recorded datasets, e.g. data/webxr-mujoco.
       DIRECTORY: "data/${LEADER:-dummy}-${ROBOT:-dummy}"
     inputs:

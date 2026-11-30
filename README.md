@@ -57,12 +57,15 @@ are modules under [`modules/`](modules) picked by environment variables:
 |---|---|---|---|
 | `LEADER` | `ker`, `vr`, `webxr`, `dummy` | `modules/leader-$LEADER.yaml` | `dummy` |
 | `ROBOT` | `cell` (real Cell), `pedestal`, `mujoco`, `dummy` | `modules/robot-$ROBOT.yaml` | `dummy` |
+| `METADATA_FILE` | a metadata YAML file | location, operator, tasks and equipment | `metadata_$ROBOT.yaml` |
 
 dora doesn't expand environment variables in `module:` paths
-([dora-rs/dora#3805](https://github.com/dora-rs/dora/issues/3805)), so run the
-dataflow through [`scripts/dora-envsubst`](scripts/dora-envsubst). It expands
-`$VAR`, `${VAR}` and `${VAR:-default}` in `module:` paths, writes the result to
-`<name>.envsubst.yaml` and runs the given dora command on it.
+([dora-rs/dora#3805](https://github.com/dora-rs/dora/issues/3805)) or in a
+default with a variable in it, such as `METADATA_FILE`'s, so run the dataflow
+through [`scripts/dora-envsubst`](scripts/dora-envsubst). It expands `$VAR`,
+`${VAR}` and `${VAR:-default}`, defaults included, in `module:` paths and
+`env:` values, writes the result to `<name>.envsubst.yaml` and runs the given
+dora command on it.
 
 Only the selected leader and robot are in the dataflow, so the others open no
 device or port. `LEADER=dummy` with `ROBOT=cell` or `ROBOT=pedestal` moves the
