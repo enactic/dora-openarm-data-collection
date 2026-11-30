@@ -14,13 +14,15 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Run a dora command with environment variables expanded in `module:` paths.
+"""Run a dora command with environment variables expanded in the dataflow.
 
 dora expands environment variables in `env:` values but not in `module:`
-paths: https://github.com/dora-rs/dora/issues/3805 . This expands `$VAR`,
-`${VAR}` and `${VAR:-default}` in `module:` paths of the given dataflow,
-writes the result to `<name>.envsubst.yaml` next to it, so that relative
-paths and the nodes' working directory stay the same, and runs dora on it:
+paths: https://github.com/dora-rs/dora/issues/3805 . It also garbles a default
+that has a variable in it, such as `${METADATA_FILE:-metadata_${ROBOT}.yaml}`.
+This expands `$VAR`, `${VAR}` and `${VAR:-default}`, defaults included, in
+`module:` paths and `env:` values of the given dataflow, writes the result to
+`<name>.envsubst.yaml` next to it, so that relative paths and the nodes'
+working directory stay the same, and runs dora on it:
 
     LEADER=webxr dora-envsubst run dataflow.yaml --uv
 
@@ -28,7 +30,8 @@ The dataflow is the first argument after the dora command that names an
 existing `.yml`/`.yaml` file. Only the given dataflow is expanded, not
 module files that it references.
 
-Remove this once dora expands environment variables in `module:` paths.
+Remove this once dora expands environment variables in `module:` paths and
+in defaults.
 """
 
 import os
@@ -37,29 +40,84 @@ import sys
 from pathlib import Path
 
 MODULE_LINE = re.compile(r"^(\s*(?:-\s+)?module:\s*)(.*)$")
-VARIABLE = re.compile(r"\$(?:\{(\w+)(?::-([^}]*))?\}|(\w+))")
+ENV_LINE = re.compile(r"^(\s*)env:\s*(?:#.*)?$")
+ENV_ENTRY = re.compile(r"^(\s*[\w.-]+:\s*)(.*)$")
+NAME = re.compile(r"[A-Za-z_]\w*")
 
 
-def expand_variable(match: re.Match) -> str:
-    """Expand one `$VAR`, `${VAR}` or `${VAR:-default}`."""
-    name = match.group(1) or match.group(3)
-    default = match.group(2)
+def expand_value(text: str) -> str:
+    """Expand `$VAR`, `${VAR}` and `${VAR:-default}` in a value.
+
+    A default may itself have variables in it: they are expanded only when
+    the default is used.
+    """
+    result = []
+    i = 0
+    while i < len(text):
+        if text[i] != "$":
+            result.append(text[i])
+            i += 1
+            continue
+        if text.startswith("${", i):
+            # Find the matching "}", skipping the braces of nested variables.
+            depth = 0
+            for end in range(i + 1, len(text)):
+                if text[end] == "{":
+                    depth += 1
+                elif text[end] == "}":
+                    depth -= 1
+                    if depth == 0:
+                        break
+            else:
+                raise SystemExit(f"dora-envsubst: unclosed ${{ in {text!r}")
+            body = text[i + 2 : end]
+            name, separator, default = body.partition(":-")
+            if not NAME.fullmatch(name):
+                raise SystemExit(f"dora-envsubst: bad variable ${{{body}}}")
+            result.append(lookup(name, default if separator else None))
+            i = end + 1
+            continue
+        match = NAME.match(text, i + 1)
+        if match is None:
+            result.append("$")
+            i += 1
+            continue
+        result.append(lookup(match.group(), None))
+        i = match.end()
+    return "".join(result)
+
+
+def lookup(name: str, default: str | None) -> str:
+    """Return a variable's value, or its expanded default when it's unset."""
     value = os.environ.get(name, "")
     if value:
         return value
     if default is not None:
-        return default
+        return expand_value(default)
     raise SystemExit(f"dora-envsubst: environment variable {name} isn't set")
 
 
 def expand(text: str) -> str:
-    """Expand environment variables in `module:` lines of a dataflow."""
+    """Expand environment variables in `module:` and `env:` of a dataflow."""
     lines = []
+    env_indent = None
     for line in text.splitlines(keepends=True):
+        stripped = line.strip()
+        indent = len(line) - len(line.lstrip())
+        if env_indent is not None and stripped and indent <= env_indent:
+            env_indent = None
         match = MODULE_LINE.match(line)
+        env_match = ENV_LINE.match(line)
         if match:
             prefix, value = match.groups()
-            line = prefix + VARIABLE.sub(expand_variable, value) + line[match.end() :]
+            line = prefix + expand_value(value) + line[match.end() :]
+        elif env_match:
+            env_indent = len(env_match.group(1))
+        elif env_indent is not None and not stripped.startswith("#"):
+            entry = ENV_ENTRY.match(line)
+            if entry:
+                prefix, value = entry.groups()
+                line = prefix + expand_value(value) + line[entry.end() :]
         lines.append(line)
     return "".join(lines)
 
